@@ -1,0 +1,78 @@
+services:
+  api-java:
+    build:
+      context: ./api-java
+      dockerfile: Dockerfile
+    image: carteira-api-java:latest
+    container_name: api_java_benchmark
+    ports:
+      - "8080:8080"
+    environment:
+      - DB_URL=jdbc:postgresql://postgres-db:5432/carteira_db
+      - DB_USER=benchmark_user
+      - DB_PASS=benchmark_pass
+      - JAVA_OPTS=-Xms512m -Xmx512m -XX:+UseG1GC
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '2.0'
+          memory: 1G
+    networks:
+      - benchmark-network
+
+  postgres-db:
+    image: postgres:14-alpine
+    container_name: postgres_benchmark
+    environment:
+      - POSTGRES_DB=carteira_db
+      - POSTGRES_USER=benchmark_user
+      - POSTGRES_PASSWORD=benchmark_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d carteira_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - benchmark-network
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: prometheus_benchmark
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - benchmark-network
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: grafana_benchmark
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+    networks:
+      - benchmark-network
+
+networks:
+  benchmark-network:
+    driver: bridge
